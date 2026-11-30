@@ -1,14 +1,13 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using WebAppERP.Data;
 using WebAppERP.DTOs.Compras;
-using WebAppERP.DTOs.Estoque;
 
 namespace WebAppERP.Business.Estoque;
 
 // Regras da movimentacao de estoque. O estoque so entra pela compra e so sai
 // pela venda (nao ha lancamento manual): as duas passam por Registrar, o saldo
-// muda e o movimento fica gravado, para o Balancete e a tela de Movimentacao
-// (so consulta) mostrarem de onde veio cada entrada e saida.
+// muda e o movimento fica gravado, para a tela de Movimentacao (so consulta)
+// mostrar de onde veio cada entrada e saida.
 public class MovimentacaoEstoqueBusiness
 {
     private readonly AppDbContext _db;
@@ -98,7 +97,7 @@ public class MovimentacaoEstoqueBusiness
                           .Take(500).ToListAsync();
     }
 
-    // Periodo das consultas (Movimentacao e Balancete): datas entre 2000 e 2100.
+    // Periodo da consulta da Movimentacao: datas entre 2000 e 2100.
     // Data absurda (ex.: 31/12/9999) derrubava a tela ao somar o dia final.
     public static readonly DateOnly DataMinima = new(2000, 1, 1);
     public static readonly DateOnly DataMaxima = new(2100, 12, 31);
@@ -154,86 +153,4 @@ public class MovimentacaoEstoqueBusiness
     public Task<bool> CompraTemMovimento(CompraChaveDTO chave) =>
         _db.Movimentacoes.AnyAsync(m => m.NrNota == chave.NrNota && m.NrSerie == chave.NrSerie
                                      && m.NrModelo == chave.NrModelo && m.IdFornecedor == chave.IdFornecedor);
-
-    // ============================================================
-    // Balancete
-    // ============================================================
-
-    // Por produto: saldo antes do periodo, compras e vendas no periodo e saldo
-    // final. Lista os produtos ativos e os inativos que tiveram
-    // movimento ate o fim do periodo.
-    //   saldo: NEGATIVO, ZERADO, POSITIVO ou vazio (todos), sobre o saldo final.
-    //   somenteComMovimento: so quem movimentou dentro do periodo.
-    public async Task<List<BalanceteEstoqueDTO>> GetBalancete(DateOnly inicio, DateOnly fim, int? idProduto,
-                                                              string? saldo, bool somenteComMovimento)
-    {
-        ValidarPeriodo(inicio, fim);
-
-        var de = inicio.ToDateTime(TimeOnly.MinValue);
-        var ate = fim.AddDays(1).ToDateTime(TimeOnly.MinValue);
-
-        var movimentos = _db.Movimentacoes.Where(m => m.DtMovimento < ate);
-        if (idProduto.HasValue)
-            movimentos = movimentos.Where(m => m.IdProduto == idProduto.Value);
-
-        // Cada coluna soma as quantidades com sinal; vendas viram positivas
-        // (saida), e o estorno entra com o sinal contrario.
-        var somas = await movimentos
-            .GroupBy(m => m.IdProduto)
-            .Select(g => new
-            {
-                IdProduto = g.Key,
-                Inicial = g.Sum(m => m.DtMovimento < de
-                    ? (m.TpMovimento == MovimentacaoEstoque.ENTRADA ? m.QtMovimento : -m.QtMovimento) : 0m),
-                Compras = g.Sum(m => m.DtMovimento >= de && m.DsOrigem == MovimentacaoEstoque.COMPRA
-                    ? (m.TpMovimento == MovimentacaoEstoque.ENTRADA ? m.QtMovimento : -m.QtMovimento) : 0m),
-                Vendas = g.Sum(m => m.DtMovimento >= de && m.DsOrigem == MovimentacaoEstoque.VENDA
-                    ? (m.TpMovimento == MovimentacaoEstoque.SAIDA ? m.QtMovimento : -m.QtMovimento) : 0m),
-                Movimentos = g.Count(m => m.DtMovimento >= de),
-                // Custo medio no fim do periodo: o do ultimo movimento ate la.
-                CustoMedio = g.OrderByDescending(m => m.DtMovimento).ThenByDescending(m => m.IdMovimentacao)
-                              .Select(m => m.VlCustoMedio).FirstOrDefault()
-            })
-            .ToDictionaryAsync(x => x.IdProduto);
-
-        var produtos = await _db.Produtos
-            .Include(p => p.UnidadeMedida)
-            .Where(p => idProduto == null || p.IdProduto == idProduto)
-            .OrderBy(p => p.DsProduto)
-            .ToListAsync();
-
-        var linhas = new List<BalanceteEstoqueDTO>();
-        foreach (var p in produtos)
-        {
-            somas.TryGetValue(p.IdProduto, out var s);
-            if (!p.FlAtivo && s == null) continue;
-
-            linhas.Add(new BalanceteEstoqueDTO
-            {
-                IdProduto = p.IdProduto,
-                DsProduto = p.DsProduto,
-                SgUnidade = p.UnidadeMedida?.SgUnidade,
-                FlAtivo = p.FlAtivo,
-                QtSaldoInicial = s?.Inicial ?? 0,
-                QtCompras = s?.Compras ?? 0,
-                QtVendas = s?.Vendas ?? 0,
-                QtMovimentos = s?.Movimentos ?? 0,
-                VlCustoMedio = s?.CustoMedio ?? p.VlCusto ?? 0
-            });
-        }
-
-        IEnumerable<BalanceteEstoqueDTO> resultado = linhas;
-        if (somenteComMovimento)
-            resultado = resultado.Where(l => l.QtMovimentos > 0);
-
-        resultado = (saldo ?? "").Trim().ToUpper() switch
-        {
-            BalanceteEstoqueDTO.SALDO_NEGATIVO => resultado.Where(l => l.QtSaldoFinal < 0),
-            BalanceteEstoqueDTO.SALDO_ZERADO => resultado.Where(l => l.QtSaldoFinal == 0),
-            BalanceteEstoqueDTO.SALDO_POSITIVO => resultado.Where(l => l.QtSaldoFinal > 0),
-            _ => resultado
-        };
-
-        return resultado.ToList();
-    }
 }

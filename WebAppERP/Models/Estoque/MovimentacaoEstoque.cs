@@ -52,8 +52,8 @@ public class MovimentacaoEstoque : EntidadeComRegistro
     [Column("vlCustoUnitario", TypeName = "decimal(18,6)")]
     public decimal? VlCustoUnitario { get; set; }
 
-    // Custo medio do produto depois deste movimento (Balancete valoriza o
-    // estoque de um periodo pelo custo daquela epoca).
+    // Custo medio do produto depois deste movimento (historico do custo de
+    // cada epoca).
     [Column("vlCustoMedio", TypeName = "decimal(18,6)")]
     public decimal? VlCustoMedio { get; set; }
 

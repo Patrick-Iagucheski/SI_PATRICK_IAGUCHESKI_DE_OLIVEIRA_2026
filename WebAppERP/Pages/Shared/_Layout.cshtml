@@ -2,7 +2,7 @@
     var curr = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     string[] gCadastros = { "/Gerais/Clientes", "/Gerais/Funcionarios", "/Gerais/Cargos", "/Gerais/Servicos", "/Gerais/CategoriasServico", "/Gerais/Fornecedores", "/Gerais/Transportadores" };
     string[] gLocalidades = { "/Gerais/Paises", "/Gerais/Estados", "/Gerais/Cidades" };
-    string[] gEstoque = { "/Estoque/Produtos", "/Estoque/MovimentacaoEstoque", "/Estoque/BalanceteEstoque", "/Estoque/Marcas", "/Estoque/Categorias", "/Estoque/UnidadesMedida" };
+    string[] gEstoque = { "/Estoque/Produtos", "/Estoque/MovimentacaoEstoque", "/Estoque/Marcas", "/Estoque/Categorias", "/Estoque/UnidadesMedida" };
     string[] gFinanceiro = { "/Financeiro/FormasPagamento", "/Financeiro/CondicoesPagamento", "/Financeiro/ContasAPagar", "/Financeiro/ContasAReceber" };
     string[] gOperacional = { "/Operacional/Agendamentos", "/Vendas/Vendas", "/Vendas/Venda", "/Compras/Compras", "/Compras/Compra" };
     string[] gVendas = { "/Vendas/Vendas", "/Vendas/Venda" };
@@ -146,11 +146,6 @@
                         <li class="sidebar-item">
                             <a class="sidebar-link @Active("/Estoque/MovimentacaoEstoque")" asp-page="/Estoque/MovimentacaoEstoque">
                                 <i class="bi bi-arrow-left-right"></i><span>Movimentação de Estoque</span>
-                            </a>
-                        </li>
-                        <li class="sidebar-item">
-                            <a class="sidebar-link @Active("/Estoque/BalanceteEstoque")" asp-page="/Estoque/BalanceteEstoque">
-                                <i class="bi bi-clipboard-data"></i><span>Balancete de Estoque</span>
                             </a>
                         </li>
                         <li class="sidebar-item">

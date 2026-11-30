@@ -16,7 +16,7 @@ public class MovimentacaoEstoqueModel : PaginaBase
         _produto = produto;
     }
 
-    // Filtros (pela URL: o Balancete abre esta tela ja filtrada pelo produto)
+    // Filtros (pela URL: a consulta pode ser reaberta com o mesmo periodo)
     [BindProperty(SupportsGet = true)] public DateOnly? Inicio { get; set; }
     [BindProperty(SupportsGet = true)] public DateOnly? Fim { get; set; }
     [BindProperty(SupportsGet = true)] public int? Produto { get; set; }
