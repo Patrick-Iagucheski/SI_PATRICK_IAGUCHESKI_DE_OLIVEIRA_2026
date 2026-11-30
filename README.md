@@ -21,7 +21,7 @@ receber. O WebAppERP reúne essas rotinas em uma única aplicação web.
 |---|---|
 | **Cadastros** | Clientes (pessoa física, jurídica e estrangeiro), funcionários, cargos, serviços, categorias de serviço, fornecedores e transportadoras |
 | **Localidades** | Países, estados e cidades |
-| **Estoque** | Produtos, marcas, categorias de produto, unidades de medida, movimentação de estoque e balancete |
+| **Estoque** | Produtos, marcas, categorias de produto, unidades de medida, consulta da movimentação de estoque |
 | **Financeiro** | Formas e condições de pagamento, contas a pagar e contas a receber |
 | **Operacional** | Agendamentos, vendas e compras |
 | **Principal** | Painel com indicadores do dia e atividades recentes do sistema |
