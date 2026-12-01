@@ -146,10 +146,17 @@ public class CondicaoPagamentoBusiness
         registro.VlMulta = Math.Round(condicao.VlMulta, 2);
         registro.VlDesconto = Math.Round(condicao.VlDesconto, 2);
         registro.FlAtivo = condicao.FlAtivo;
+
+        // As parcelas antigas saem do banco antes de as novas entrarem: o prazo e
+        // unico na condicao (5/12 virando 12/20 bateria no 12 ainda gravado).
+        // Tudo na mesma transacao: erro na gravacao devolve as parcelas antigas.
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.SaveChangesAsync();
         foreach (var p in ordenadas)
             registro.Parcelas.Add(p);
 
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
         return registro;
     }
 

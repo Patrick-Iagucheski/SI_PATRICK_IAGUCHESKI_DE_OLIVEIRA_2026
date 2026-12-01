@@ -99,6 +99,8 @@ public class ContaAPagarBusiness
             throw new ValidacaoException("Informe o valor da conta.");
         if (conta.VlPago < 0)
             throw new ValidacaoException("O valor pago não pode ser negativo.");
+        if (Module.PassaDasCasas(conta.VlValor, 2) || Module.PassaDasCasas(conta.VlPago, 2))
+            throw new ValidacaoException("Os valores da conta aceitam no máximo 2 casas decimais.");
         if (conta.VlPago > conta.VlValor)
             throw new ValidacaoException("O valor pago não pode ser maior que o valor da conta.");
 

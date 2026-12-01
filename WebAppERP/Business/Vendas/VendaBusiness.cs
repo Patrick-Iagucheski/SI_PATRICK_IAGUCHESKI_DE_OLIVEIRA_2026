@@ -112,6 +112,8 @@ public class VendaBusiness
             throw new ValidacaoException("A observação deve ter no máximo 500 caracteres.");
         if (input.VlDesconto < 0)
             throw new ValidacaoException("O desconto da venda não pode ser negativo.");
+        if (Module.PassaDasCasas(input.VlDesconto, 2))
+            throw new ValidacaoException("O desconto da venda aceita no máximo 2 casas decimais.");
 
         // Qualquer ValidacaoException daqui em diante descarta a transacao
         // (rollback no dispose): o estoque nao e alterado.
@@ -149,6 +151,15 @@ public class VendaBusiness
 
         if (finalizar && novosItens.Count == 0)
             throw new ValidacaoException("Adicione ao menos um item para finalizar a venda.");
+
+        // Cada parcela precisa de pelo menos R$ 0,01: total pequeno dividido em
+        // muitas parcelas geraria titulo zerado no Contas a Receber.
+        if (finalizar && total > 0 && parcelas.Count > 1
+            && ContaAReceberBusiness.CalcularParcelasDaVenda(total, DateOnly.FromDateTime(DateTime.Today), parcelas, null)
+                                    .Any(p => p.VlValor <= 0))
+            throw new ValidacaoException($"O total da venda (R$ {total:N2}) é pequeno demais para dividir em {parcelas.Count} parcelas: "
+                                       + "alguma parcela ficaria com R$ 0,00.",
+                                         "Escolha uma condição com menos parcelas ou à vista.");
 
         Venda venda;
         if (existente == null)
@@ -449,6 +460,14 @@ public class VendaBusiness
             var produto = dto.TpItem == VendaItem.PRODUTO;
             if (!produto && dto.TpItem != VendaItem.SERVICO)
                 throw new ValidacaoException($"Item {seq}: tipo de item inválido.");
+
+            // Casas decimais que o banco grava (passou disso, o banco arredondaria sem avisar).
+            if (Module.PassaDasCasas(dto.QtItem, 4))
+                throw new ValidacaoException($"Item {seq}: a quantidade aceita no máximo 4 casas decimais.");
+            if (Module.PassaDasCasas(dto.VlUnitario, 2))
+                throw new ValidacaoException($"Item {seq}: o preço unitário aceita no máximo 2 casas decimais.");
+            if (Module.PassaDasCasas(dto.VlDesconto, 2))
+                throw new ValidacaoException($"Item {seq}: o desconto aceita no máximo 2 casas decimais.");
 
             var totalItem = Module.CalcularTotalItem(seq, produto, dto.IdProduto, dto.IdServico,
                                                      dto.QtItem, dto.VlUnitario, dto.VlDesconto);

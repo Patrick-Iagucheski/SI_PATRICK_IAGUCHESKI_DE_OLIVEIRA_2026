@@ -115,6 +115,8 @@ public class ContaAReceberBusiness
             throw new ValidacaoException("Informe o valor da conta.");
         if (conta.VlRecebido < 0)
             throw new ValidacaoException("O valor recebido não pode ser negativo.");
+        if (Module.PassaDasCasas(conta.VlValor, 2) || Module.PassaDasCasas(conta.VlRecebido, 2))
+            throw new ValidacaoException("Os valores da conta aceitam no máximo 2 casas decimais.");
         if (conta.VlRecebido > conta.VlValor)
             throw new ValidacaoException("O valor recebido não pode ser maior que o valor da conta.");
 
