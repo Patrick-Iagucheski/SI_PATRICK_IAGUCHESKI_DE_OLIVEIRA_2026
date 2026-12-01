@@ -82,8 +82,9 @@ WebAppERP/
 
 ### Passos
 
-1. **Banco de dados:** crie o banco `SoftwareErp` e rode os scripts da pasta
-   `WebAppERP/Database/Migracoes`, em ordem pelo número no início do nome do arquivo.
+1. **Banco de dados:** crie o banco `SoftwareErp` e rode os scripts de migração do
+   projeto, em ordem pelo número no início do nome do arquivo. Os scripts não ficam
+   neste repositório; são entregues à parte.
 2. **Conexão:** configure o servidor em `WebAppERP/Servers/servers.json`
    (ou a `DefaultConnection` do `appsettings.json`).
 3. **Pastas de dados** (opcional): em `appsettings.json`, `Arquivos:PastaUploads` define

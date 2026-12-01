@@ -17,6 +17,16 @@ public static class Module
         string.IsNullOrEmpty(valor) ? valor : (valor.Length > max ? valor[..max] : valor);
 
     // Tira a mascara (pontos, tracos, barras...) e deixa so os digitos.
+    // Documento de estrangeiro/outro (passaporte etc.): so letras e numeros, em
+    // maiusculo. "AB-123.456" e "ab123456" viram o mesmo documento, para a regra
+    // de cadastro repetido (e o indice unico do banco) pegarem as variacoes.
+    public static string? DocumentoLimpo(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return null;
+        var limpo = new string(valor.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        return limpo.Length == 0 ? null : limpo;
+    }
+
     public static string? SomenteNumeros(string? valor) =>
         string.IsNullOrEmpty(valor) ? valor : new string(valor.Where(char.IsDigit).ToArray());
 

@@ -60,7 +60,7 @@ public class ClienteBusiness
                     (c.NrDocumento != null && c.NrDocumento.Contains(digitos)));
             else
             {
-                query = query.Where(Module.MontarFiltroTexto<Cliente>(documento, c => c.NrDocumento));
+                query = query.Where(Module.MontarFiltroTexto<Cliente>(Module.DocumentoLimpo(documento) ?? documento, c => c.NrDocumento));
             }
         }
 
@@ -162,7 +162,7 @@ public class ClienteBusiness
         c.NmCliente = Module.Truncar(c.NmCliente?.Trim(), 100) ?? string.Empty;
         c.NrCpf = Module.Truncar(c.NrCpf, 11);
         c.NrCnpj = Module.Truncar(c.NrCnpj, 14);
-        c.NrDocumento = Module.Truncar(c.NrDocumento, 30);
+        c.NrDocumento = Module.Truncar(Module.DocumentoLimpo(c.NrDocumento), 30);
         c.NrRG = Module.Truncar(c.NrRG, 12);
         c.DsNomeFantasia = Module.Truncar(c.DsNomeFantasia?.Trim(), 150);
         // Inscricao Estadual (so juridica) e conferida e tira a mascara no Validar.
@@ -221,27 +221,24 @@ public class ClienteBusiness
         if (!string.IsNullOrWhiteSpace(c.DsEmail) && !new EmailAddressAttribute().IsValid(c.DsEmail))
             throw new ValidacaoException("E-mail inválido. Verifique o formato (exemplo: nome@dominio.com).");
 
-        // Estrangeiro: o documento (passaporte etc.) tambem nao se repete.
-        if (c.TpPessoa == "E" && !string.IsNullOrWhiteSpace(c.NrDocumento))
+        // O documento do tipo de pessoa (CPF, CNPJ ou o do estrangeiro) nao se
+        // repete, nem trocando o tipo: o documento de um estrangeiro nao pode ser
+        // o CPF ou o CNPJ de outro cliente, e vice-versa (mesma regra do
+        // fornecedor e da transportadora). O banco tambem garante cada coluna
+        // (UQ_tbGerClientes_nrCpf, _nrCnpj e _nrDocumento).
+        var documento = c.TpPessoa switch { "F" => c.NrCpf, "J" => c.NrCnpj, _ => c.NrDocumento };
+        if (!string.IsNullOrEmpty(documento))
         {
-            var mesmoPassaporte = await _db.Clientes
-                .Where(x => x.IdCliente != c.IdCliente && x.TpPessoa == "E" && x.NrDocumento == c.NrDocumento)
+            var mesmoDocumento = await _db.Clientes
+                .Where(x => x.IdCliente != c.IdCliente
+                         && (x.NrCpf == documento || x.NrCnpj == documento || x.NrDocumento == documento))
                 .Select(x => x.NmCliente)
                 .FirstOrDefaultAsync();
-            if (mesmoPassaporte != null)
-                throw new ValidacaoException($"Já existe um cliente com este documento: {mesmoPassaporte}.",
-                                             "Utilize a pesquisa para encontrá-lo.");
+            if (mesmoDocumento != null)
+                throw new ValidacaoException(
+                    $"Já existe um cliente com este {c.TpPessoa switch { "F" => "CPF", "J" => "CNPJ", _ => "documento" }}: {mesmoDocumento}.",
+                    "Utilize a pesquisa para encontrá-lo.");
         }
-
-        // CPF e CNPJ unicos (respeita UQ_tbGerClientes_nrCpf e UQ_tbGerClientes_nrCnpj)
-        var mesmoDocumento = await _db.Clientes
-            .Where(x => x.IdCliente != c.IdCliente &&
-                        ((c.NrCpf != null && x.NrCpf == c.NrCpf) || (c.NrCnpj != null && x.NrCnpj == c.NrCnpj)))
-            .Select(x => x.NmCliente)
-            .FirstOrDefaultAsync();
-        if (mesmoDocumento != null)
-            throw new ValidacaoException($"Já existe um cliente com este {(c.TpPessoa == "J" ? "CNPJ" : "CPF")}: {mesmoDocumento}.",
-                                         "Utilize a pesquisa para encontrá-lo.");
     }
 
     public async Task Excluir(int id)

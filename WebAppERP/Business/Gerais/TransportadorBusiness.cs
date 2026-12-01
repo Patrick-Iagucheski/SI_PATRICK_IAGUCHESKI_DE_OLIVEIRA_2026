@@ -58,7 +58,7 @@ public class TransportadorBusiness
                     (t.NrDocumento != null && t.NrDocumento.Contains(dig)));
             else
             {
-                query = query.Where(Module.MontarFiltroTexto<Transportador>(documento, t => t.NrDocumento));
+                query = query.Where(Module.MontarFiltroTexto<Transportador>(Module.DocumentoLimpo(documento) ?? documento, t => t.NrDocumento));
             }
         }
 
@@ -156,7 +156,7 @@ public class TransportadorBusiness
         t.DsNomeFantasia = Module.Truncar(t.DsNomeFantasia, 150);
         t.NrCpf = Module.Truncar(t.NrCpf, 11);
         t.NrCNPJ = Module.Truncar(t.NrCNPJ, 14);
-        t.NrDocumento = Module.Truncar(t.NrDocumento, 30);
+        t.NrDocumento = Module.Truncar(Module.DocumentoLimpo(t.NrDocumento), 30);
         // Na juridica a inscricao e conferida (e tira a mascara) no Validar.
         if (tipo != "J") t.NrInscEstadual = Module.Truncar(t.NrInscEstadual, 13);
         t.NrRG = Module.Truncar(t.NrRG, 9);
