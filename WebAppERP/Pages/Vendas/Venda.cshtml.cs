@@ -68,6 +68,23 @@ public class VendaModel : PaginaBase
         return new JsonResult(new { id = condicao?.IdCondicaoPagamento, nome = condicao?.DsCondicao });
     }
 
+    // Bloco Parcelas: previa das parcelas da venda aberta (total, condicao e
+    // forma da tela) ou os titulos da venda ja finalizada/cancelada.
+    public async Task<IActionResult> OnGetParcelas(int? id, int? idCondicao, int? idForma, decimal total)
+    {
+        var parcelas = await _business.ParcelasDaTela(id, idCondicao, idForma, total);
+        return new JsonResult(parcelas.Select(p => new
+        {
+            numero = p.NrParcela,
+            quantidade = p.Quantidade,
+            vencimento = p.DtVencimento?.ToString("dd/MM/yyyy"),
+            valor = p.VlValor,
+            forma = p.DsFormaPagamento,
+            aVista = p.AVista,
+            situacao = p.DsStatus
+        }));
+    }
+
     // Botao Atualizar: listas e precos atuais dos cadastros, sem gravar a venda.
     public async Task<IActionResult> OnGetAtualizarDados(int? id)
     {

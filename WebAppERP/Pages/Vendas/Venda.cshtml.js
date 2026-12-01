@@ -217,6 +217,73 @@ function calcTotais() {
     document.getElementById('lblTotal').textContent = 'R$ ' + moeda(total);
     // Desconto digitado antes dos itens: a venda aberta grava, so nao finaliza.
     document.getElementById('avisoDesconto')?.classList.toggle('d-none', !(desc > 0 && desc >= subtotal));
+    agendarParcelas();
+}
+
+// ---------------- Parcelas ----------------
+// Venda aberta: previa das parcelas que vao para o Contas a Receber ao finalizar,
+// calculada no servidor com a mesma conta dos titulos (condicao de pagamento ou,
+// sem ela, a forma a vista em uma parcela; vencimento a partir de hoje, que e a
+// data da finalizacao). Atualiza sozinha ao mudar itens, desconto, condicao ou
+// forma; o botao Gerar parcelas refaz na hora. Venda finalizada ou cancelada:
+// os titulos ja gravados.
+let parcelasTimer = null;
+let parcelasBusca = 0;
+
+function agendarParcelas() {
+    clearTimeout(parcelasTimer);
+    parcelasTimer = setTimeout(atualizarParcelas, 300);
+}
+
+function totalDaVenda() {
+    const subtotal = ITENS.reduce((a, b) => a + b.vlTotal, 0);
+    return Math.max(subtotal - Math.max(num('VlDesconto'), 0), 0);
+}
+
+async function atualizarParcelas() {
+    const corpo = document.getElementById('parcelasBody');
+    if (!corpo) return;
+    const linhaAviso = msg => '<tr><td colspan="5" class="text-center text-muted py-3">' + escaparHtml(msg) + '</td></tr>';
+
+    const total = totalDaVenda();
+    const condicao = document.getElementById('IdCondicaoPagamento').value;
+    const forma = document.getElementById('IdFormaPagamento').value;
+    if (!SOMENTE_LEITURA && total <= 0) { corpo.innerHTML = linhaAviso('Adicione os itens para ver as parcelas.'); return; }
+
+    const params = new URLSearchParams({
+        handler: 'Parcelas', id: campoIdVenda()?.value || '0',
+        idCondicao: condicao, idForma: forma, total: total.toFixed(2)
+    });
+    const busca = ++parcelasBusca;
+    let lista;
+    try {
+        lista = await (await fetch('?' + params.toString())).json();
+    } catch {
+        return; // sem resposta: fica a previa anterior
+    }
+    if (busca !== parcelasBusca) return; // mudou algo enquanto buscava: vale a busca mais nova
+
+    if (!lista.length) {
+        corpo.innerHTML = linhaAviso(SOMENTE_LEITURA ? 'Esta venda não gerou títulos.'
+            : condicao ? 'A condição de pagamento não tem parcelas cadastradas.' : 'Adicione os itens para ver as parcelas.');
+        return;
+    }
+
+    const situacao = p => {
+        if (p.situacao === 'RECEBIDO') return '<span class="badge-status badge-concluido">Recebido</span>';
+        if (p.situacao === 'CANCELADO') return '<span class="badge-status badge-cancelado">Cancelado</span>';
+        if (p.situacao) return '<span class="badge-status badge-agendado">Pendente</span>';
+        return p.aVista ? '<span class="badge-status badge-concluido">Recebida na venda</span>'
+                        : '<span class="badge-status badge-agendado">A receber</span>';
+    };
+    corpo.innerHTML = lista.map(p =>
+        '<tr>' +
+        '<td class="text-end">' + p.numero + '/' + p.quantidade + '</td>' +
+        '<td>' + escaparHtml(p.vencimento || '-') + '</td>' +
+        '<td>' + escaparHtml(p.forma || (forma ? '-' : 'Selecione a forma ou a condição')) + '</td>' +
+        '<td class="text-end fw-semibold">R$ ' + moeda(p.valor) + '</td>' +
+        '<td>' + situacao(p) + '</td>' +
+        '</tr>').join('');
 }
 
 function prepararEnvio(status) {
@@ -261,6 +328,7 @@ function travarFormaPelaCondicao() {
 function aoTrocarCondicao() {
     if (document.getElementById('IdCondicaoPagamento').value) document.getElementById('IdFormaPagamento').value = '';
     travarFormaPelaCondicao();
+    agendarParcelas();
 }
 
 // Ao escolher o cliente, sugere a condicao de pagamento dele (o usuario pode trocar).
@@ -301,16 +369,47 @@ async function aoTrocarCliente() {
 // grade) e cliente e funcionario vazios recebem os do agendamento. O que ja foi
 // escolhido na venda nao e trocado. Cadastro inativo nao entra (o servidor
 // recusa vinculo novo inativo): fica o aviso.
+// Agendamento aceito na venda (o da tela ao abrir, depois o ultimo escolhido):
+// ao trocar ou limpar o campo, o servico que veio dele sai da grade.
+let agendamentoDaVenda = '';
+
+async function buscarAgendamento(id) {
+    const url = document.getElementById('modalAgendamento').dataset.urlAgendamentos
+              + '?handler=BuscarAgendamentos&id=' + encodeURIComponent(id);
+    return (await (await fetch(url)).json())[0];
+}
+
+// Tira da grade o servico que veio do agendamento anterior, so se o item continua
+// como chegou (1 unidade, sem desconto, preco de quando entrou): item que o
+// usuario ja alterou fica. Venda aberta de novo nao tem a marca do item; nesse
+// caso vale o servico do agendamento anterior com 1 unidade e sem desconto.
+async function removerServicoDoAgendamento(idAgendamento) {
+    if (!idAgendamento) return;
+    const intacto = i => i.tpItem === TIPO_SERVICO && Number(i.qtItem) === 1 && Number(i.vlDesconto) === 0;
+    let idx = ITENS.findIndex(i => String(i.doAgendamento) === String(idAgendamento)
+                                && intacto(i) && Number(i.vlUnitario) === Number(i.vlUnitarioOriginal));
+    if (idx < 0 && !ITENS.some(i => i.doAgendamento)) {
+        let ag;
+        try { ag = await buscarAgendamento(idAgendamento); } catch { return; }
+        if (ag?.idServico) idx = ITENS.findIndex(i => intacto(i) && i.idServico === ag.idServico);
+    }
+    if (idx >= 0) removerItem(idx);
+}
+
 async function aoTrocarAgendamento() {
     const sel = document.getElementById('IdAgendamento');
     const id = sel.value;
-    if (!id) return;
+    const anterior = agendamentoDaVenda;
+    if (!id) {
+        // Limpou o agendamento: o servico que veio dele sai da grade.
+        agendamentoDaVenda = '';
+        await removerServicoDoAgendamento(anterior);
+        return;
+    }
 
     let ag;
     try {
-        const url = document.getElementById('modalAgendamento').dataset.urlAgendamentos
-                  + '?handler=BuscarAgendamentos&id=' + encodeURIComponent(id);
-        ag = (await (await fetch(url)).json())[0];
+        ag = await buscarAgendamento(id);
     } catch {
         return; // sem resposta: o usuario adiciona o servico pela grade
     }
@@ -329,6 +428,10 @@ async function aoTrocarAgendamento() {
         return;
     }
 
+    // Agendamento aceito: o servico do anterior sai antes de entrar o deste.
+    agendamentoDaVenda = id;
+    if (anterior && anterior !== id) await removerServicoDoAgendamento(anterior);
+
     const avisos = [];
     const temOpcao = (idSelect, valor) => [...document.getElementById(idSelect).options].some(o => o.value === String(valor));
     const preencher = (idSelect, valor, nome, rotulo) => {
@@ -345,8 +448,11 @@ async function aoTrocarAgendamento() {
     const servico = SERVICOS.find(s => s.id === ag.idServico);
     if (!jaNaGrade && servico) {
         const vlTotal = brutoItem(1, servico.valor);
+        // doAgendamento/vlUnitarioOriginal: marca o item que veio do agendamento,
+        // para sair da grade se o agendamento for trocado sem o item ser alterado.
         ITENS.push({ tpItem: TIPO_SERVICO, idServico: servico.id, idProduto: null, descricao: servico.nome,
-                     qtItem: 1, vlUnitario: servico.valor, vlDesconto: 0, vlTotal });
+                     qtItem: 1, vlUnitario: servico.valor, vlDesconto: 0, vlTotal,
+                     doAgendamento: ag.id, vlUnitarioOriginal: servico.valor });
         renderItens();
         agendarAutoSalvar();
     } else if (!jaNaGrade && ag.idServico) {
@@ -521,8 +627,10 @@ document.addEventListener('DOMContentLoaded', function () {
     imagemItem?.addEventListener('error', () => document.getElementById('itImagemWrap').classList.add('d-none'));
 
     document.getElementById('IdCliente').addEventListener('change', aoTrocarCliente);
+    agendamentoDaVenda = document.getElementById('IdAgendamento').value;
     document.getElementById('IdAgendamento').addEventListener('change', aoTrocarAgendamento);
     document.getElementById('IdCondicaoPagamento').addEventListener('change', aoTrocarCondicao);
+    document.getElementById('IdFormaPagamento').addEventListener('change', agendarParcelas);
     travarFormaPelaCondicao();
     onTipoChange();
     renderItens();

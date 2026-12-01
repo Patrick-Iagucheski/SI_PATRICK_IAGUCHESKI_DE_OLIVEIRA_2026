@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using WebAppERP.Data;
+using WebAppERP.DTOs.Vendas;
 
 namespace WebAppERP.Business.Financeiro;
 
@@ -259,6 +260,35 @@ public class ContaAReceberBusiness
     public void GerarDaVenda(Venda venda, IReadOnlyList<CondicaoPagamentoParcela> parcelas)
     {
         var emissao = DateOnly.FromDateTime(venda.DtVenda);
+        foreach (var p in CalcularParcelasDaVenda(venda.VlTotal, emissao, parcelas, venda.IdFormaPagamento))
+        {
+            _db.ContasAReceber.Add(new ContaAReceber
+            {
+                DsConta = $"Venda Nº {venda.IdVenda} - Parcela {p.NrParcela}/{p.Quantidade}",
+                NrDocumento = venda.IdVenda.ToString(),
+                IdCliente = venda.IdCliente,
+                IdFormaPagamento = p.IdFormaPagamento,
+                DtEmissao = emissao,
+                DtVencimento = p.DtVencimento,
+                DtRecebimento = p.AVista ? emissao : null,
+                VlValor = p.VlValor,
+                VlRecebido = p.AVista ? p.VlValor : 0,
+                DsStatus = p.AVista ? ContaAReceber.RECEBIDO : ContaAReceber.PENDENTE,
+                DsObservacao = $"Gerado automaticamente pela venda Nº {venda.IdVenda}.",
+                IdVenda = venda.IdVenda,
+                NrParcela = p.NrParcela
+            });
+        }
+    }
+
+    // Parcelas da venda: valor pelo percentual de cada parcela da condicao (a
+    // ultima absorve o arredondamento), vencimento pelos dias a partir da emissao
+    // e a forma da parcela (sem condicao, a forma da venda, a vista em uma
+    // parcela). Usado pelos titulos gravados e pela previa da tela da venda.
+    public static List<ParcelaVendaDTO> CalcularParcelasDaVenda(decimal total, DateOnly emissao,
+                                                                 IReadOnlyList<CondicaoPagamentoParcela> parcelas, int? idFormaVenda)
+    {
+        var resultado = new List<ParcelaVendaDTO>();
         var quantidade = Math.Max(parcelas.Count, 1);
         decimal acumulado = 0;
 
@@ -266,31 +296,30 @@ public class ContaAReceberBusiness
         {
             var parcela = parcelas.Count > 0 ? parcelas[n - 1] : null;
             var valor = n == quantidade
-                ? venda.VlTotal - acumulado
-                : Math.Round(venda.VlTotal * parcela!.VlPercentual / 100, 2, MidpointRounding.AwayFromZero);
+                ? total - acumulado
+                : Math.Round(total * parcela!.VlPercentual / 100, 2, MidpointRounding.AwayFromZero);
             acumulado += valor;
 
             var dias = parcela?.NrDiasVencimento ?? 0;
-            var aVista = dias == 0;
-
-            _db.ContasAReceber.Add(new ContaAReceber
+            resultado.Add(new ParcelaVendaDTO
             {
-                DsConta = $"Venda Nº {venda.IdVenda} - Parcela {n}/{quantidade}",
-                NrDocumento = venda.IdVenda.ToString(),
-                IdCliente = venda.IdCliente,
-                IdFormaPagamento = parcela?.IdFormaPagamento ?? venda.IdFormaPagamento,
-                DtEmissao = emissao,
+                NrParcela = n,
+                Quantidade = quantidade,
                 DtVencimento = emissao.AddDays(dias),
-                DtRecebimento = aVista ? emissao : null,
                 VlValor = valor,
-                VlRecebido = aVista ? valor : 0,
-                DsStatus = aVista ? ContaAReceber.RECEBIDO : ContaAReceber.PENDENTE,
-                DsObservacao = $"Gerado automaticamente pela venda Nº {venda.IdVenda}.",
-                IdVenda = venda.IdVenda,
-                NrParcela = n
+                IdFormaPagamento = parcela?.IdFormaPagamento ?? idFormaVenda,
+                AVista = dias == 0
             });
         }
+        return resultado;
     }
+
+    // Titulos ja gravados da venda (bloco Parcelas da venda finalizada ou cancelada).
+    public Task<List<ContaAReceber>> ListarDaVenda(int idVenda) =>
+        _db.ContasAReceber.Include(c => c.FormaPagamento)
+                          .Where(c => c.IdVenda == idVenda)
+                          .OrderBy(c => c.NrParcela).ThenBy(c => c.DtVencimento)
+                          .ToListAsync();
 
     private Task<List<ContaAReceber>> TitulosDaVenda(int idVenda) =>
         _db.ContasAReceber.Where(c => c.IdVenda == idVenda).ToListAsync();

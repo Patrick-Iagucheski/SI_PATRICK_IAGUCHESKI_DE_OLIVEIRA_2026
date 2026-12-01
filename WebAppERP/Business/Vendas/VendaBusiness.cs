@@ -368,6 +368,44 @@ public class VendaBusiness
         }
     }
 
+    // Bloco Parcelas da tela da venda.
+    //   Venda finalizada ou cancelada: os titulos gravados no Contas a Receber.
+    //   Venda aberta (ou nova): a previa das parcelas que serao geradas ao
+    //   finalizar, com o total da tela, a condicao (ou a forma, a vista) e a data
+    //   de hoje; mesmo calculo dos titulos (ContaAReceberBusiness).
+    public async Task<List<ParcelaVendaDTO>> ParcelasDaTela(int? idVenda, int? idCondicao, int? idForma, decimal total)
+    {
+        var situacao = idVenda is > 0 ? await GetSituacao(idVenda) : Venda.ABERTA;
+        if (situacao is Venda.FINALIZADA or Venda.CANCELADA)
+        {
+            var titulos = await _contas.ListarDaVenda(idVenda!.Value);
+            return titulos.Select(c => new ParcelaVendaDTO
+            {
+                NrParcela = c.NrParcela ?? 0,
+                Quantidade = titulos.Count,
+                DtVencimento = c.DtVencimento,
+                VlValor = c.VlValor,
+                IdFormaPagamento = c.IdFormaPagamento,
+                DsFormaPagamento = c.FormaPagamento?.DsFormaPagamento,
+                AVista = c.RecebidoNaVenda,
+                DsStatus = c.DsStatus
+            }).ToList();
+        }
+
+        if (total <= 0) return [];
+        var parcelas = idCondicao is > 0 ? await _condicao.GetParcelas(idCondicao.Value) : [];
+        if (idCondicao is > 0 && parcelas.Count == 0) return [];
+
+        var previa = ContaAReceberBusiness.CalcularParcelasDaVenda(
+            Math.Round(total, 2), DateOnly.FromDateTime(DateTime.Today), parcelas, idForma);
+        var ids = previa.Where(p => p.IdFormaPagamento != null).Select(p => p.IdFormaPagamento!.Value).Distinct().ToList();
+        var formas = await _db.FormasPagamento.Where(f => ids.Contains(f.IdFormaPagamento))
+                                              .ToDictionaryAsync(f => f.IdFormaPagamento, f => f.DsFormaPagamento);
+        foreach (var p in previa)
+            p.DsFormaPagamento = p.IdFormaPagamento is int id && formas.TryGetValue(id, out var nome) ? nome : null;
+        return previa;
+    }
+
     // Condicao cadastrada no cliente, sugerida ao escolher o cliente na venda.
     public Task<CondicaoPagamento?> GetCondicaoDoCliente(int idCliente) =>
         _cliente.GetCondicaoPagamento(idCliente);
